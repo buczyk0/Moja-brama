@@ -1,14 +1,11 @@
 
-name: Budowanie aplikacji BramkaSMS
+name: Build BramkaSMS APK
 
 on:
   workflow_dispatch:
   push:
     branches:
       - main
-    paths:
-      - 'BramkaSMS-projekt.zip'
-      - '.github/workflows/build.yml'
 
 jobs:
   build:
@@ -18,7 +15,7 @@ jobs:
       - name: Pobierz pliki
         uses: actions/checkout@v4
 
-      - name: Przygotuj Java
+      - name: Przygotuj Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -26,9 +23,8 @@ jobs:
 
       - name: Przygotuj Android SDK
         uses: android-actions/setup-android@v4
-
-      - name: Zainstaluj Android SDK 35
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
       - name: Przygotuj Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -36,14 +32,61 @@ jobs:
           gradle-version: '8.9'
 
       - name: Rozpakuj projekt
-        run: unzip -q BramkaSMS-projekt.zip
+        run: |
+          ZIP_FILE="$(find . -maxdepth 1 -type f -iname '*.zip' -print -quit)"
+
+          if [ -z "$ZIP_FILE" ]; then
+            echo "Nie znaleziono pliku ZIP w repozytorium."
+            exit 1
+          fi
+
+          mkdir -p extracted
+          unzip -q "$ZIP_FILE" -d extracted
+
+          PROJECT_DIR="$(find extracted -type f -name settings.gradle -print -quit | xargs dirname)"
+
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "Nie znaleziono projektu Android."
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+      - name: Ustaw Java i Kotlin na wersję 17
+        run: |
+          python3 - "$PROJECT_DIR/app/build.gradle" <<'PY'
+          import sys
+          from pathlib import Path
+
+          path = Path(sys.argv[1])
+          text = path.read_text()
+
+          if "compileOptions" not in text:
+              text = text.replace(
+                  "android {",
+                  """android {
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+
+              kotlinOptions {
+                  jvmTarget = '17'
+              }
+          """,
+                  1
+              )
+
+          path.write_text(text)
+          PY
 
       - name: Zbuduj APK
-        working-directory: BramkaSMS
-        run: gradle assembleDebug
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: gradle --no-daemon assembleDebug
 
       - name: Udostępnij APK
         uses: actions/upload-artifact@v4
         with:
           name: BramkaSMS-APK
-          path: BramkaSMS/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
