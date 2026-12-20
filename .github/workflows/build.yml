@@ -1,0 +1,49 @@
+
+name: Budowanie aplikacji BramkaSMS
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'BramkaSMS-projekt.zip'
+      - '.github/workflows/build.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Pobierz pliki
+        uses: actions/checkout@v4
+
+      - name: Przygotuj Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Przygotuj Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Zainstaluj Android SDK 35
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Przygotuj Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Rozpakuj projekt
+        run: unzip -q BramkaSMS-projekt.zip
+
+      - name: Zbuduj APK
+        working-directory: BramkaSMS
+        run: gradle assembleDebug
+
+      - name: Udostępnij APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: BramkaSMS-APK
+          path: BramkaSMS/app/build/outputs/apk/debug/app-debug.apk
