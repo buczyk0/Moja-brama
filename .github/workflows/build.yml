@@ -3,7 +3,8 @@ name: Build BramkaSMS APK (Android 17)
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches:
+      - main
     paths:
       - 'BramkaSMS-projekt-android17.zip'
       - '.github/workflows/build.yml'
@@ -12,34 +13,50 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Pobierz pliki repozytorium
         uses: actions/checkout@v4
 
-      - name: Set up Java 17
+      - name: Przygotuj Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Znajdź Android SDK
+        shell: bash
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> "$GITHUB_ENV"
 
-      - name: Install Android 17 SDK
-        run: sdkmanager "platforms;android-37" "build-tools;37.0.0"
+      - name: Zainstaluj wymagane pakiety Android SDK
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "Nie znaleziono sdkmanager w $SDK_ROOT/cmdline-tools"
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-37" "build-tools;37.0.0"
 
-      - name: Set up Gradle
+      - name: Przygotuj Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
 
-      - name: Unpack project
-        run: unzip -q BramkaSMS-projekt-android17.zip
+      - name: Sprawdź i rozpakuj projekt
+        shell: bash
+        run: |
+          test -f BramkaSMS-projekt-android17.zip || { echo "Brak pliku BramkaSMS-projekt-android17.zip w głównym katalogu repozytorium"; exit 1; }
+          unzip -q -o BramkaSMS-projekt-android17.zip
+          test -f BramkaSMS/app/build.gradle || { echo "W ZIP-ie nie znaleziono BramkaSMS/app/build.gradle"; exit 1; }
 
-      - name: Build APK
+      - name: Zbuduj APK
         working-directory: BramkaSMS
         run: gradle --no-daemon clean assembleDebug
 
-      - name: Upload APK
+      - name: Udostępnij APK
         uses: actions/upload-artifact@v4
         with:
           name: BramkaSMS-Android17-APK
